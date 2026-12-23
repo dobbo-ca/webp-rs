@@ -1,11 +1,14 @@
 [package]
-name = "webp"
+name = "dobbo-webp"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
 license = "Apache-2.0"
 description = "WebP codec: lossy VP8 encoder, VP8/VP8L decoder. Rust port of dobbo-ca/webp-go."
 publish = false
+
+[lib]
+name = "webp"
 
 [dependencies]
 # Worker pool: the caller's or the crate's lazy shared one. See docs/dependencies.md.

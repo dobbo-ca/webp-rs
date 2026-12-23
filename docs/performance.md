@@ -22,7 +22,7 @@ RUSTFLAGS="-C target-cpu=x86-64-v4 -C target-feature=+false-deps-tzcnt,+false-de
 
 - `lto = "fat"` and `codegen-units = 1` let the kernels and the loops that call them inline across
   modules and across the crate boundary. A dependent that only wants the one-unit build of this
-  crate can set `[profile.release.package.webp] codegen-units = 1`.
+  crate can set `[profile.release.package.dobbo-webp] codegen-units = 1`.
 - `panic = "abort"` removes the unwinding tables. It is not set in this crate's `Cargo.toml`, since a
   library cannot choose it for its consumer. It changes one thing here: a panic on a pool thread
   is caught and returned as `Error::Internal` ([threading.md](threading.md)), and with `abort` the

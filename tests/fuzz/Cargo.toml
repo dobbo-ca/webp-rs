@@ -9,7 +9,7 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-webp = { path = "../.." }
+webp = { package = "dobbo-webp", path = "../.." }
 
 # Not part of the root package: only this crate may depend on libfuzzer-sys.
 [workspace]
