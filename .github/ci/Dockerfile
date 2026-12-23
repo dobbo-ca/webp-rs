@@ -20,6 +20,9 @@ COPY . .
 # The checks run in the build, so a red check fails the build; a rerun of the same source is a
 # BuildKit cache hit. The target dirs are cache mounts, so they persist across builds.
 FROM src AS ci
+# No crate joins the build without a line in ci/allowed-crates.txt.
+RUN --mount=type=cache,id=webp-target,target=/src/target \
+    sh ci/check-deps.sh
 RUN --mount=type=cache,id=webp-target,target=/src/target \
     cargo fmt --check
 RUN --mount=type=cache,id=webp-target,target=/src/target \
