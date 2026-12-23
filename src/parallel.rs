@@ -1,11 +1,49 @@
 //! The worker threads of a call: a rayon pool (the caller's, in `Limits::pool`, or the crate's
 //! lazy shared one) that `Budget::join`, `Budget::par_rows` and `Budget::par_workers` hand work
 //! to. The workers are started once, not per call and not per stage, so a call pays microseconds
-//! to hand a task over.
+//! to hand a task over. Without the `rayon` feature there is no pool and every call runs on its
+//! own thread.
 
 use crate::Error;
 use std::any::Any;
 use std::sync::{Arc, OnceLock};
+
+#[cfg(feature = "rayon")]
+use rayon::ThreadPool as Pool;
+#[cfg(not(feature = "rayon"))]
+use serial::Pool;
+
+/// The most threads a call can use in this build.
+pub(crate) const MAX_THREADS: usize = if cfg!(feature = "rayon") {
+    usize::MAX
+} else {
+    1
+};
+
+/// Stands in for rayon's pool: no value of it exists, so none of its methods can run.
+#[cfg(not(feature = "rayon"))]
+mod serial {
+    #[derive(Debug)]
+    pub enum Pool {}
+
+    pub enum Scope {}
+
+    impl Pool {
+        pub fn current_num_threads(&self) -> usize {
+            match *self {}
+        }
+
+        pub fn in_place_scope<R>(&self, _: impl FnOnce(&Scope) -> R) -> R {
+            match *self {}
+        }
+    }
+
+    impl Scope {
+        pub fn spawn(&self, _: impl FnOnce(&Scope)) {
+            match *self {}
+        }
+    }
+}
 
 /// Worker threads that decodes and encodes share. Create one, keep it, and pass it in
 /// [`Limits::pool`](crate::Limits::pool): each call then runs its parallel stages on these
@@ -14,20 +52,29 @@ use std::sync::{Arc, OnceLock};
 /// a caller's pool always wins. `Limits::max_threads` still caps the threads one call uses, the
 /// calling thread included. Clones share the threads, which stop when the last clone drops.
 #[derive(Clone, Debug)]
-pub struct ThreadPool(pub(crate) Arc<rayon::ThreadPool>);
+pub struct ThreadPool(pub(crate) Arc<Pool>);
 
 impl ThreadPool {
     /// A pool of `threads` workers (at least 1), started now.
     ///
     /// # Errors
-    /// `Error::OutOfMemory` if the operating system will not start the threads.
+    /// `Error::OutOfMemory` if the operating system will not start the threads;
+    /// `Error::Unsupported`, always, without the `rayon` feature.
     pub fn new(threads: usize) -> Result<ThreadPool, Error> {
-        rayon::ThreadPoolBuilder::new()
-            .num_threads(threads.max(1))
-            .thread_name(|i| format!("webp-worker-{i}"))
-            .build()
-            .map(|p| ThreadPool(Arc::new(p)))
-            .map_err(|_| Error::OutOfMemory)
+        #[cfg(feature = "rayon")]
+        {
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(threads.max(1))
+                .thread_name(|i| format!("webp-worker-{i}"))
+                .build()
+                .map(|p| ThreadPool(Arc::new(p)))
+                .map_err(|_| Error::OutOfMemory)
+        }
+        #[cfg(not(feature = "rayon"))]
+        {
+            let _ = threads;
+            Err(Error::Unsupported("built without the rayon feature"))
+        }
     }
 
     /// How many worker threads the pool has.

@@ -67,6 +67,9 @@
 //! use std::sync::atomic::AtomicBool;
 //! use webp::{Error, Limits, Options, Source, ThreadPool};
 //!
+//! # #[cfg(not(feature = "rayon"))]
+//! # fn main() {}
+//! # #[cfg(feature = "rayon")]
 //! # fn main() -> Result<(), Error> {
 //! let (w, h) = (32, 32);
 //! let pix: Vec<u8> = (0..4 * w * h).map(|i| (i * 7) as u8).collect();

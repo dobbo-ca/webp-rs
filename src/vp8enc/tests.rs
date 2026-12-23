@@ -541,7 +541,8 @@ fn alpha_thread_within_max_threads() {
         {
             let limits = Limits {
                 max_threads: n,
-                pool: own_pool.then(|| crate::ThreadPool::new(3).unwrap()),
+                pool: (own_pool && cfg!(feature = "rayon"))
+                    .then(|| crate::ThreadPool::new(3).unwrap()),
                 ..Limits::default()
             };
             let mut e = new_enc(w, h, &o, &limits, &NO_CANCEL);
@@ -554,7 +555,7 @@ fn alpha_thread_within_max_threads() {
             assert!(e.has_alpha);
             let peak = e.budget.peak_threads();
             assert!(
-                peak <= n.max(1) && (n < 2 || peak >= 2),
+                peak <= n.max(1) && (!cfg!(feature = "rayon") || n < 2 || peak >= 2),
                 "{name}, max_threads {n}, own pool {own_pool}: {peak} threads"
             );
             match &want {
@@ -1074,7 +1075,7 @@ fn thread_configs() -> Vec<Limits> {
             ..Limits::default()
         })
         .collect();
-    for p in [1, 3] {
+    for p in [1, 3].into_iter().filter(|_| cfg!(feature = "rayon")) {
         v.push(Limits {
             max_threads: 8,
             pool: Some(crate::ThreadPool::new(p).unwrap()),
@@ -1151,7 +1152,7 @@ fn wavefront_is_the_same_for_every_thread_count() {
             );
             let peak = e.budget.peak_threads();
             assert!(peak <= l.max_threads, "{what}: {peak} threads");
-            if l.max_threads >= 2 && h >= 512 {
+            if cfg!(feature = "rayon") && l.max_threads >= 2 && h >= 512 {
                 assert!(peak >= 2, "{what}: the rows ran on one thread");
             }
             match &want {

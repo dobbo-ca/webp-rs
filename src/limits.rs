@@ -1,5 +1,5 @@
 use crate::Error;
-use crate::parallel::{ThreadPool, guard, pool_for};
+use crate::parallel::{MAX_THREADS, ThreadPool, guard, pool_for};
 use std::cell::Cell;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -142,7 +142,7 @@ impl Budget {
             max: l.max_alloc as u64,
             held: AtomicU64::new(0),
             peak: AtomicU64::new(0),
-            max_threads: l.max_threads.max(1),
+            max_threads: l.max_threads.clamp(1, MAX_THREADS),
             threads: AtomicUsize::new(1),
             peak_threads: AtomicUsize::new(1),
             caller_pool: l.pool.clone(),
@@ -581,8 +581,9 @@ mod tests {
                 )
                 .unwrap();
             assert_eq!(a, main);
-            assert_eq!(c != main, max >= 2, "max_threads {max}");
-            assert_eq!(b.peak_threads(), if max >= 2 { 2 } else { 1 });
+            let two = cfg!(feature = "rayon") && max >= 2;
+            assert_eq!(c != main, two, "max_threads {max}");
+            assert_eq!(b.peak_threads(), if two { 2 } else { 1 });
             assert_eq!(b.threads.load(Ordering::Relaxed), 1);
             // Under the threshold nothing is spawned.
             let b = Budget::new(&lim(1 << 20, max));
@@ -644,6 +645,7 @@ mod tests {
     /// A caller's pool is the one used (and the shared one is not needed), a panic in a band is an
     /// `Error::Internal`, and the slots come back.
     #[test]
+    #[cfg(feature = "rayon")]
     fn caller_pool_and_panics() {
         let pool = ThreadPool::new(2).unwrap();
         let l = Limits {
@@ -674,6 +676,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "rayon")]
     fn a_failing_band_is_an_error() {
         let b = Budget::new(&lim(1 << 20, 4));
         let r = b.par_rows(&mut vec![0u8; 4 << 20], 1024, |_, r0, _| {

@@ -27,6 +27,12 @@ RUN --mount=type=cache,id=webp-target,target=/src/target \
 # Lint the aarch64 target too: the NEON modules are not compiled for x86_64.
 RUN --mount=type=cache,id=webp-target,target=/src/target \
     cargo clippy --locked --all-targets --target aarch64-unknown-linux-gnu -- -D warnings
+# Without the default `rayon` feature: serial, and rayon out of the dependency tree.
+RUN --mount=type=cache,id=webp-target,target=/src/target \
+    cargo clippy --locked --all-targets --no-default-features -- -D warnings \
+    && cargo test --locked --no-default-features \
+    && tree="$(cargo tree --locked -e normal --no-default-features)" \
+    && ! echo "$tree" | grep rayon
 # The second run prints the tier the tests used ("SIMD tier: ..."), so the log shows what was tested.
 RUN --mount=type=cache,id=webp-target,target=/src/target \
     cargo test --locked \

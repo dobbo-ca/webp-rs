@@ -9,7 +9,12 @@ publish = false
 
 [dependencies]
 # Worker pool: the caller's or the crate's lazy shared one. See docs/dependencies.md.
-rayon = "1.12"
+rayon = { version = "1.12", optional = true }
+
+[features]
+default = ["rayon"]
+# Without it every call runs on its calling thread.
+rayon = ["dep:rayon"]
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
