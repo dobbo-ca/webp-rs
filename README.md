@@ -5,7 +5,7 @@ exact with libwebp's `dwebp`), and a lossy VP8 key frame encoder. A port of
 [dobbo-ca/webp-go](https://github.com/dobbo-ca/webp-go), which has the design. Pure
 Rust, one dependency (`rayon`, for the worker pool: [docs/dependencies.md](docs/dependencies.md));
 `unsafe` only in the SIMD load/store helpers and tier dispatch ([docs/safety.md](docs/safety.md)).
-Not on crates.io: `webp = { git = "https://github.com/dobbo-ca/webp-rs", rev = "<sha>" }`.
+Not on crates.io: `webp = { package = "dobbo-webp", git = "https://github.com/dobbo-ca/webp-rs", rev = "<sha>" }`.
 
 ## Quick start
 
