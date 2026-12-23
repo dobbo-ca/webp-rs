@@ -27,7 +27,7 @@ fn each(n: usize) -> [Limits; 2] {
     [
         with(n),
         Limits {
-            pool: Some(ThreadPool::new(3).unwrap()),
+            pool: cfg!(feature = "rayon").then(|| ThreadPool::new(3).unwrap()),
             ..with(n)
         },
     ]

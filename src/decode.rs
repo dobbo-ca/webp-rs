@@ -686,7 +686,8 @@ mod tests {
                 .flat_map(|n| [(n, false), (n, true)])
             {
                 let l = Limits {
-                    pool: own_pool.then(|| ThreadPool::new(3).unwrap()),
+                    pool: (own_pool && cfg!(feature = "rayon"))
+                        .then(|| ThreadPool::new(3).unwrap()),
                     ..with(n)
                 };
                 let b = Budget::new(&l);
@@ -698,7 +699,7 @@ mod tests {
                 );
                 if n <= 1 {
                     assert_eq!(b.peak_threads(), 1, "{name}");
-                } else if alpha {
+                } else if alpha && cfg!(feature = "rayon") {
                     // The ALPH chunk takes a second thread, and the 276 KB of RGBA are up to four bands
                     // of 64 KiB (`MIN_BAND_BYTES`).
                     assert!(b.peak_threads() >= 2, "{name}");

@@ -4,6 +4,8 @@
 //! above 1, no pool, and work to hand out. One
 //! test fn, in its own binary, because the pool is process-wide and the order matters.
 
+#![cfg(feature = "rayon")]
+
 mod common;
 
 use common::read;
