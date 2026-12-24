@@ -90,6 +90,11 @@ RUN mkdir /sub && ls /inputs | awk '/\.webp$/ { if ($0 !~ /~/ || ++m % 20 == 0) 
     && find /sub -name '*.enc' -size +200k -delete \
     && /out/oracle /sub /go-sub && ls /sub | wc -l && ls /go-sub | wc -l
 
+# Only the subset trees, so that parity-arm64 does not wait for or unpack the full ones.
+FROM scratch AS go-sub
+COPY --from=go-run /sub /sub
+COPY --from=go-run /go-sub /go-sub
+
 FROM src AS parity
 # The guards fail the job if the trees are empty or short of the kinds of output, so a diff of
 # two empty trees cannot pass. The scalar tier (WEBP_SIMD=scalar) runs the subset of parity-arm64.
@@ -112,7 +117,7 @@ RUN --mount=type=cache,id=webp-target,target=/src/target \
 # subset, once per SIMD tier; the output must equal Go's.
 FROM src AS parity-arm64
 RUN --mount=type=cache,id=webp-target,target=/src/target \
-    --mount=type=bind,from=go-run,source=/sub,target=/sub,rw --mount=type=bind,from=go-run,source=/go-sub,target=/go-sub,rw \
+    --mount=type=bind,from=go-sub,source=/sub,target=/sub,rw --mount=type=bind,from=go-sub,source=/go-sub,target=/go-sub,rw \
     cargo run --locked --release --example oracle -- /sub /arm-out \
     && echo "$(ls /sub | wc -l) inputs, $(ls /go-sub | wc -l) outputs" \
     && [ "$(ls /go-sub | wc -l)" -ge 5000 ] \

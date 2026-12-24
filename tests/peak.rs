@@ -95,7 +95,12 @@ fn check_with<S, T>(
     prep: impl Fn(&Limits) -> S,
     run: impl Fn(&mut S, &Limits) -> Result<T, Error>,
 ) {
-    let mut counts = vec![1, 2, 3, Limits::default().max_threads];
+    // Without rayon every count is clamped to 1, so the others would repeat the same work.
+    let mut counts = if cfg!(feature = "rayon") {
+        vec![1, 2, 3, Limits::default().max_threads]
+    } else {
+        vec![1]
+    };
     counts.sort_unstable();
     counts.dedup();
     for threads in counts {
