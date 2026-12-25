@@ -380,7 +380,7 @@ impl CostTabs {
         let mut best = i64::from(c.bit[0][p0 as usize]) * lambda;
         let (mut path_n, mut path_d) = (-1i32, 0usize);
         let mut nodes = [[Node::default(); 2]; 16];
-        for n in first..=(last as usize) {
+        for n in first..(last + 1) as usize {
             let j = (ZIGZAG[n & 15] & 15) as usize;
             let k = j.min(1);
             let neg = in_[j] < 0;
