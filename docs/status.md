@@ -4,7 +4,7 @@ The port is complete and checked against Go: the decoder (RIFF walk, VP8 key fra
 decoder, ALPH reader, animated files as first frame, planar decode, metadata), the encoder (the
 VP8 lossy key frame encoder in both its paths, the default one and `match_libwebp`, with its
 ALPH writers: the simple one, libwebp 1.2.2's and libwebp 1.6.0's) and the SIMD tiers (see [safety.md](safety.md)).
-Four CI jobs gate `main`: `test`, `arm64`, `parity` and `parity-arm64`.
+A `/ci` comment on a PR runs the CI jobs `test`, `avx512-sde`, `arm64`, `parity` and `parity-arm64`.
 
 - `tests/parity/` runs webp-go (a snapshot) and this crate on the same inputs (fixture
   mutations, generated files, the encoder tests' images under many options) and diffs the output,
