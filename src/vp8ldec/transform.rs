@@ -4,6 +4,7 @@
 use super::{Dec, T_CROSS, T_PREDICTOR, T_SUB_GREEN, Transform, ceil, get, put};
 use crate::Error;
 use crate::limits::check_cancel;
+use std::ops::Range;
 
 impl Dec<'_> {
     /// Undoes transform `t` on `a`, whose rows are `t.xs` pixels wide until a colour-indexing
@@ -124,34 +125,61 @@ fn predictor_row(cur: &mut [u8], prev: Option<&[u8]>, y: usize, t: &Transform) {
     };
     let tw = ceil(xs, t.bits);
     put(cur, 0, add(get(cur, 0), get(prev, 0)));
-    let mut mode = 0;
-    for x in 1..xs {
-        if x & ((1 << t.bits) - 1) == 0 || x == 1 {
-            mode = (get(&t.data, (y >> t.bits) * tw + (x >> t.bits)) >> 8) & 15;
+    let row = cur.as_chunks_mut::<4>().0;
+    let prev = prev.as_chunks::<4>().0;
+    // One mode a tile: each arm is its own loop.
+    let mut x = 1;
+    while x < xs {
+        let mode = (get(&t.data, (y >> t.bits) * tw + (x >> t.bits)) >> 8) & 15;
+        let end = (((x >> t.bits) + 1) << t.bits).min(xs);
+        match mode {
+            1 => run(row, prev, x..end, |l, _, _, _| l),
+            2 => run(row, prev, x..end, |_, _, tp, _| tp),
+            3 => run(row, prev, x..end, |_, _, _, tr| tr),
+            4 => run(row, prev, x..end, |_, tl, _, _| tl),
+            5 => run(row, prev, x..end, |l, _, tp, tr| avg2(avg2(l, tr), tp)),
+            6 => run(row, prev, x..end, |l, tl, _, _| avg2(l, tl)),
+            7 => run(row, prev, x..end, |l, _, tp, _| avg2(l, tp)),
+            8 => run(row, prev, x..end, |_, tl, tp, _| avg2(tl, tp)),
+            9 => run(row, prev, x..end, |_, _, tp, tr| avg2(tp, tr)),
+            10 => run(row, prev, x..end, |l, tl, tp, tr| {
+                avg2(avg2(l, tl), avg2(tp, tr))
+            }),
+            11 => run(row, prev, x..end, |l, tl, tp, _| select_px(l, tp, tl)),
+            12 => run(row, prev, x..end, |l, tl, tp, _| clamp_add_sub(l, tp, tl)),
+            13 => run(row, prev, x..end, |l, tl, tp, _| {
+                clamp_add_sub_half(avg2(l, tp), tl)
+            }),
+            _ => run(row, prev, x..end, |_, _, _, _| 0xff000000), // 0, 14, 15
         }
-        let (l, tp, tl) = (get(cur, x - 1), get(prev, x), get(prev, x - 1));
-        let tr = if x + 1 < xs {
-            get(prev, x + 1)
-        } else {
-            get(cur, 0)
-        };
-        let p = match mode {
-            1 => l,
-            2 => tp,
-            3 => tr,
-            4 => tl,
-            5 => avg2(avg2(l, tr), tp),
-            6 => avg2(l, tl),
-            7 => avg2(l, tp),
-            8 => avg2(tl, tp),
-            9 => avg2(tp, tr),
-            10 => avg2(avg2(l, tl), avg2(tp, tr)),
-            11 => select_px(l, tp, tl),
-            12 => clamp_add_sub(l, tp, tl),
-            13 => clamp_add_sub_half(avg2(l, tp), tl),
-            _ => 0xff000000, // 0, 14, 15
-        };
-        put(cur, x, add(get(cur, x), p));
+        x = end;
+    }
+}
+
+/// Adds to the pixels `xs` of `row` (from 1 on) the prediction `f(left, top left, top, top
+/// right)`. The last pixel of the row has the row's own first pixel as its top right.
+#[inline(always)]
+fn run(
+    row: &mut [[u8; 4]],
+    prev: &[[u8; 4]],
+    xs: Range<usize>,
+    f: impl Fn(u32, u32, u32, u32) -> u32,
+) {
+    let px = |p: &[u8; 4]| u32::from_le_bytes(*p);
+    let (first, width) = (px(&row[0]), row.len());
+    let inner = xs.end.min(width - 1);
+    let mut left = px(&row[xs.start - 1]);
+    if xs.start < inner {
+        let top = prev[xs.start - 1..=inner].windows(3);
+        for (c, t) in row[xs.start..inner].iter_mut().zip(top) {
+            left = add(px(c), f(left, px(&t[0]), px(&t[1]), px(&t[2])));
+            *c = left.to_le_bytes();
+        }
+    }
+    if xs.end == width {
+        let x = width - 1;
+        let p = f(left, px(&prev[x - 1]), px(&prev[x]), first);
+        row[x] = add(px(&row[x]), p).to_le_bytes();
     }
 }
 
