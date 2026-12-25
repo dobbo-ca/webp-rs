@@ -6,7 +6,8 @@
 `src/simd/` has a scalar reference and, beside it, AVX2 and AVX-512 (x86_64) and NEON (aarch64) kernels for the
 encoder: the RGBA to luma row and the sum of squared differences of a prediction, and the block
 kernels of Go's assembly, in groups (`enc_i4` i4 mode trials, `enc_pred` predictor SSE, `enc_block`
-fdct, quantizer and IDCT, `enc_collect` analysis bins, `enc_chroma` chroma rows, `enc_cost` rate costs). The tier is
+fdct, quantizer and IDCT, `enc_collect` analysis bins, `enc_chroma` chroma rows, `enc_cost` rate costs). The decoder has `dec_yuv`
+(chroma upsampling and YUV to RGB, AVX2 and NEON; an AVX-512 CPU runs the AVX2 one). The tier is
 picked once at first use by runtime detection; `WEBP_SIMD=scalar` forces the scalar one and
 `WEBP_SIMD=avx2` rules out AVX-512 (so the bench can compare the two); `WEBP_SIMD=avx512` requires it
 and panics on a CPU without AVX-512 F, BW and VL, for CI under an emulator. The

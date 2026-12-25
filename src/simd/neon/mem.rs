@@ -110,3 +110,19 @@ pub(super) fn store128_u32(a: &mut [u32; 4], v: uint32x4_t) {
     // SAFETY: `a` is a reference to exactly the bytes `vst1q_u32` writes, so the store is in bounds, and it has no alignment requirement.
     unsafe { vst1q_u32(a.as_mut_ptr(), v) }
 }
+
+/// Stores 16 pixels of three interleaved bytes.
+#[target_feature(enable = "neon")]
+#[inline]
+pub(super) fn store3x16(a: &mut [u8; 48], v: uint8x16x3_t) {
+    // SAFETY: `a` is exactly the 48 bytes `vst3q_u8` writes, so the store is in bounds.
+    unsafe { vst3q_u8(a.as_mut_ptr(), v) }
+}
+
+/// Stores 16 pixels of four interleaved bytes.
+#[target_feature(enable = "neon")]
+#[inline]
+pub(super) fn store4x16(a: &mut [u8; 64], v: uint8x16x4_t) {
+    // SAFETY: `a` is exactly the 64 bytes `vst4q_u8` writes, so the store is in bounds.
+    unsafe { vst4q_u8(a.as_mut_ptr(), v) }
+}
