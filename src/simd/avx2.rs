@@ -8,6 +8,7 @@ use std::arch::x86_64::*;
 mod mem;
 use mem::*;
 
+pub(super) mod dec_yuv;
 pub(super) mod enc_block;
 pub(super) mod enc_chroma;
 pub(super) mod enc_collect;

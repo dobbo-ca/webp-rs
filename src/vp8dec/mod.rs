@@ -4,7 +4,7 @@
 
 mod filter;
 mod pred;
-mod yuv;
+pub(crate) mod yuv;
 
 use crate::Error;
 use crate::limits::{Budget, cap_bytes, check_cancel, fit_zeroed};
