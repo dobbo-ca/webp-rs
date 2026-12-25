@@ -13,6 +13,9 @@ pub(super) struct Code {
     /// `sym << 4 | len` for codes of at most 8 bits, else 0.
     root: [u16; 256],
     count: [u16; 16],
+    /// The canonical walk's state after the 8 bits `root` covers: `first` and `index`.
+    first9: u16,
+    index9: u16,
     /// By length, then value.
     syms: Vec<u16>,
 }
@@ -35,6 +38,8 @@ impl Code {
             sym: 0,
             root: [0; 256],
             count: [0; 16],
+            first9: 0,
+            index9: 0,
             syms: Vec::new(),
         }
     }
@@ -90,6 +95,12 @@ impl Code {
                 .map_err(|_| Error::OutOfMemory)?;
             self.syms.resize(n, 0);
         }
+        let (mut first, mut index) = (0u16, 0u16);
+        for &cnt in &self.count[1..9] {
+            index += cnt;
+            first = (first + cnt) << 1;
+        }
+        (self.first9, self.index9) = (first, index);
         let mut off = [0u16; 16];
         for l in 1..15 {
             off[l + 1] = off[l] + self.count[l];
@@ -135,8 +146,10 @@ impl Code {
             r.skip(u32::from(e & 15));
             return usize::from(e >> 4);
         }
-        let (mut cd, mut first, mut index) = (0i32, 0i32, 0i32);
-        for l in 1..16u32 {
+        // Longer than 8 bits: go on where the root table stops.
+        let mut cd = i32::from((v as u8).reverse_bits()) << 1;
+        let (mut first, mut index) = (i32::from(self.first9), i32::from(self.index9));
+        for l in 9..16u32 {
             cd |= ((v >> (l - 1)) & 1) as i32;
             let cnt = i32::from(self.count[l as usize]);
             if cd - cnt < first {
