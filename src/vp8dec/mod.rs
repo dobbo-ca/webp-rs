@@ -129,6 +129,7 @@ impl<'a> BoolDec<'a> {
     }
 
     /// One bit with probability prob/256 of being 0.
+    #[inline(always)]
     fn bit(&mut self, prob: u8) -> u32 {
         let mut rng = self.rng;
         if self.bits < 0 {
