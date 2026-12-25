@@ -5,13 +5,12 @@
 # 200 ms, at most N, and keeps the best of five runs: the machine is shared. Two tables: the
 # default parallelism of both (Go GOMAXPROCS, Rust max_threads), then both single-threaded. When
 # `oracle-v4` (GOAMD64=v4) and `bench-v4` (x86-64-v4) are on PATH too, they are timed the same way
-# and add three columns. $BENCH is the Rust binary (default bench; pgo.sh sets it) and $BENCH_V4 the
-# v4 one (default bench-v4; set empty, it is not timed).
+# and add three columns. $BENCH_V4 is the v4 Rust
+# binary (default bench-v4; set empty, it is not timed).
 set -eu
 export LC_ALL=C
 n=${1:-50}
 d=${BENCH_DIR:-/bench}
-bench=${BENCH:-bench}
 bench4=${BENCH_V4-bench-v4}
 v4=
 if [ -n "$bench4" ] && command -v oracle-v4 >/dev/null 2>&1 && command -v "$bench4" >/dev/null 2>&1; then v4=1; fi
@@ -27,7 +26,7 @@ best() {
 run() {
   for i in 1 2 3 4 5; do
     GOMAXPROCS=$2 oracle -bench "$n" $d >/tmp/go$i.tsv
-    $bench $d "$n" $3 >/tmp/rs$i.tsv
+    bench $d "$n" $3 >/tmp/rs$i.tsv
     if [ -n "$v4" ]; then
       GOMAXPROCS=$2 oracle-v4 -bench "$n" $d >/tmp/v4go$i.tsv
       $bench4 $d "$n" $3 >/tmp/v4rs$i.tsv

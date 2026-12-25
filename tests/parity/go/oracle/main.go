@@ -3,7 +3,6 @@
 //	oracle <inputs> <outputs>        run every input and write <name>.<op>.out or <name>.<op>.err
 //	oracle -gen <testdata> <inputs>  write the inputs: fixtures, mutations, generated images
 //	oracle -genbench <testdata> <d>  write the benchmark inputs
-//	oracle -qenc <images> <webp> <dec> encode the PPM/PGM images under the bench settings, then decode them
 //	oracle -bench N <dir>            print name, pixels and ns per operation for each input
 //
 // An input is a .webp file (decoded: ops cfg, dec, planar, meta, ...) or a .enc file (encoded: op
@@ -50,12 +49,10 @@ func main() {
 			fatal(fmt.Errorf("bad N %q", a[1]))
 		}
 		bench(n, a[2])
-	case len(a) == 4 && a[0] == "-qenc":
-		qenc(a[1], a[2], a[3])
 	case len(a) == 2 && !strings.HasPrefix(a[0], "-"):
 		run(a[0], a[1])
 	default:
-		fmt.Fprintln(os.Stderr, "usage: oracle <inputs> <outputs> | -gen <testdata> <inputs> | -genbench <testdata> <dir> | -bench N <dir> | -qenc <images> <webp-out> <dec-out>")
+		fmt.Fprintln(os.Stderr, "usage: oracle <inputs> <outputs> | -gen <testdata> <inputs> | -genbench <testdata> <dir> | -bench N <dir>")
 		os.Exit(2)
 	}
 }
