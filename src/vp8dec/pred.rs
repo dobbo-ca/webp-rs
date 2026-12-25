@@ -301,6 +301,16 @@ fn mul2(a: i32) -> i32 {
 
 /// Adds the inverse transform of `inp` to the 4x4 block at o.
 fn idct_add(inp: &[i16], b: &mut [u8], o: usize) {
+    // A block with only its DC adds the same value to all 16 pixels.
+    if inp[1..16] == [0; 15] {
+        let dc = (i32::from(inp[0]) + 4) >> 3;
+        for r in 0..4 {
+            for v in &mut b[o + r * BPS..][..4] {
+                *v = clip8(i32::from(*v) + dc);
+            }
+        }
+        return;
+    }
     let mut c = [0i32; 16];
     for i in 0..4 {
         let a = i32::from(inp[i]) + i32::from(inp[8 + i]);
