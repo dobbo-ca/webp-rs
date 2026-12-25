@@ -2,6 +2,7 @@
 
 use super::Dec;
 use super::pred::clip8;
+use crate::simd::dec_filter::{self, Edge, Kind};
 
 fn sclip1(v: i32) -> i32 {
     v.clamp(-128, 127)
@@ -148,62 +149,90 @@ fn loop_filter(
     }
 }
 
+/// The scalar reference of `dec_filter::EdgeFn`, which describes the arguments.
+pub(crate) fn edge(
+    a: &mut [u8],
+    b: Option<&mut [u8]>,
+    p: usize,
+    stride: usize,
+    vertical: bool,
+    e: Edge,
+) {
+    let (h, v) = if vertical { (1, stride) } else { (stride, 1) };
+    let (thresh, ithresh, hev_t) = (i32::from(e.thresh), i32::from(e.ithresh), i32::from(e.hev));
+    let mb = match e.kind {
+        Kind::Simple => return simple(a, p, h, v, thresh),
+        Kind::Inner => false,
+        Kind::Mb => true,
+    };
+    match b {
+        None => loop_filter(a, p, h, v, 16, thresh, ithresh, hev_t, mb),
+        Some(b) => {
+            loop_filter(a, p, h, v, 8, thresh, ithresh, hev_t, mb);
+            loop_filter(b, p, h, v, 8, thresh, ithresh, hev_t, mb);
+        }
+    }
+}
+
 impl Dec<'_> {
     /// Runs the loop filter over macroblock row `my`, in place.
     pub(super) fn filter_row(&mut self, my: usize) {
+        let edge = dec_filter::selected();
         let f = &mut self.f;
         for mx in 0..self.mbw {
             let fi = self.finfos[mx];
-            let limit = i32::from(fi.limit);
-            if limit == 0 {
+            if fi.limit == 0 {
                 continue;
             }
             let y = 16 * my * f.y_stride + 16 * mx;
             let u = 8 * my * f.c_stride + 8 * mx;
             let (ys, cs) = (f.y_stride, f.c_stride);
+            let e = |kind, thresh| Edge {
+                kind,
+                thresh,
+                ithresh: fi.ilevel,
+                hev: fi.hev,
+            };
             if self.f_type == 1 {
+                let (outer, inner) = (e(Kind::Simple, fi.limit + 4), e(Kind::Simple, fi.limit));
                 if mx > 0 {
-                    simple(&mut f.y, y, 1, ys, limit + 4);
+                    edge(&mut f.y, None, y, ys, true, outer);
                 }
                 if fi.inner {
                     for k in (4..16).step_by(4) {
-                        simple(&mut f.y, y + k, 1, ys, limit);
+                        edge(&mut f.y, None, y + k, ys, true, inner);
                     }
                 }
                 if my > 0 {
-                    simple(&mut f.y, y, ys, 1, limit + 4);
+                    edge(&mut f.y, None, y, ys, false, outer);
                 }
                 if fi.inner {
                     for k in (4..16).step_by(4) {
-                        simple(&mut f.y, y + k * ys, ys, 1, limit);
+                        edge(&mut f.y, None, y + k * ys, ys, false, inner);
                     }
                 }
                 continue;
             }
-            let (il, ht) = (i32::from(fi.ilevel), i32::from(fi.hev));
+            let (outer, inner) = (e(Kind::Mb, fi.limit + 4), e(Kind::Inner, fi.limit));
             if mx > 0 {
-                loop_filter(&mut f.y, y, 1, ys, 16, limit + 4, il, ht, true);
-                loop_filter(&mut f.u, u, 1, cs, 8, limit + 4, il, ht, true);
-                loop_filter(&mut f.v, u, 1, cs, 8, limit + 4, il, ht, true);
+                edge(&mut f.y, None, y, ys, true, outer);
+                edge(&mut f.u, Some(&mut f.v), u, cs, true, outer);
             }
             if fi.inner {
                 for k in (4..16).step_by(4) {
-                    loop_filter(&mut f.y, y + k, 1, ys, 16, limit, il, ht, false);
+                    edge(&mut f.y, None, y + k, ys, true, inner);
                 }
-                loop_filter(&mut f.u, u + 4, 1, cs, 8, limit, il, ht, false);
-                loop_filter(&mut f.v, u + 4, 1, cs, 8, limit, il, ht, false);
+                edge(&mut f.u, Some(&mut f.v), u + 4, cs, true, inner);
             }
             if my > 0 {
-                loop_filter(&mut f.y, y, ys, 1, 16, limit + 4, il, ht, true);
-                loop_filter(&mut f.u, u, cs, 1, 8, limit + 4, il, ht, true);
-                loop_filter(&mut f.v, u, cs, 1, 8, limit + 4, il, ht, true);
+                edge(&mut f.y, None, y, ys, false, outer);
+                edge(&mut f.u, Some(&mut f.v), u, cs, false, outer);
             }
             if fi.inner {
                 for k in (4..16).step_by(4) {
-                    loop_filter(&mut f.y, y + k * ys, ys, 1, 16, limit, il, ht, false);
+                    edge(&mut f.y, None, y + k * ys, ys, false, inner);
                 }
-                loop_filter(&mut f.u, u + 4 * cs, cs, 1, 8, limit, il, ht, false);
-                loop_filter(&mut f.v, u + 4 * cs, cs, 1, 8, limit, il, ht, false);
+                edge(&mut f.u, Some(&mut f.v), u + 4 * cs, cs, false, inner);
             }
         }
     }

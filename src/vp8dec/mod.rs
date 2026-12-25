@@ -2,7 +2,7 @@
 //! dwebp. Follows libwebp's src/dec (vp8_dec.c, tree_dec.c, quant_dec.c, frame_dec.c, io_dec.c)
 //! and src/dsp (dec.c, upsampling.c, yuv.h), BSD-3-Clause; see NOTICE.
 
-mod filter;
+pub(crate) mod filter;
 mod pred;
 pub(crate) mod yuv;
 
