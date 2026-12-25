@@ -30,6 +30,7 @@ mod avx512;
 mod neon;
 mod scalar;
 
+pub(crate) mod dec_filter;
 pub(crate) mod dec_yuv;
 pub(crate) mod enc_block;
 pub(crate) mod enc_chroma;
