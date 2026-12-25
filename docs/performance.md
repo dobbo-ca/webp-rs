@@ -108,18 +108,12 @@ AVX-512 kernels are only those that beat AVX2 in `examples/kbench.rs`; see
 ## PGO and BOLT
 
 Profile-guided optimisation and BOLT apply to the final binary, so the consumer does them (the
-worker that links this crate); the library does not change. `pgo.yml` (dispatch only) measures how
-much they gain on the bench example: it builds the example with `cargo-pgo`, trains it on the
-benchmark inputs (`oracle -genbench tests/data /bench`) twice, single-threaded
-(`cargo pgo run -- --locked --example bench -- /bench 40 1`) and with the default threads
-(`... -- /bench 40`), then times the default, the PGO and the PGO plus BOLT binaries with
-`tests/parity/bench.sh` through `tests/parity/pgo.sh`, and prints, for each class, the Rust
-ms/Mpixel and the change against the default build, for the default threads and for one thread,
-in the job summary. BOLT is optional there: if the package is not available the job reports PGO
-only.
+worker that links this crate); the library does not change.
 
-A `pgo.yml` run on an AMD Ryzen 7 9800X3D, Rust ms/Mpixel change
-against the default build:
+The table is a past measurement of how much they gain on the bench example, built with
+`cargo-pgo` and trained on the benchmark inputs (`oracle -genbench tests/data /bench`),
+single-threaded and with the default threads. It was taken on an AMD Ryzen 7 9800X3D; Rust
+ms/Mpixel change against the default build:
 
 | class | PGO (default threads) | PGO + BOLT (default threads) | PGO (1 thread) | PGO + BOLT (1 thread) |
 |---|---|---|---|---|

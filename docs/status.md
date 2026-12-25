@@ -18,6 +18,6 @@ A `/ci` comment on a PR runs the CI jobs `test`, `avx512-sde`, `arm64`, `parity`
   for bit); `.github/workflows/fuzz.yml` runs them weekly, on x86_64 and the NEON kernels on a
   native arm64 runner. A unit test (`reused_encoder_equals_fresh`) also compares reused output with fresh output.
 - `.github/workflows/bench.yml` times Go and Rust on the same inputs: see [parity.md](parity.md).
-  Build profile, `Encoder` reuse, the v4 columns and the PGO/BOLT measurement (`pgo.yml`): see [performance.md](performance.md).
+  Build profile, `Encoder` reuse, the v4 columns and a past PGO/BOLT measurement: see [performance.md](performance.md).
 - `bench.yml` also runs `examples/kbench.rs`, the per-kernel timings of the scalar, AVX2 and AVX-512 tiers;
   the AVX-512 kernels that lose to AVX2 there are dropped ([safety.md](safety.md)).
