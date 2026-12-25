@@ -67,36 +67,35 @@ pub(super) fn inverse_row(cur: &mut [u8], prev: &mut [u8], ts: &[Transform], y: 
 
 fn cross_row(row: &mut [u8], y: usize, t: &Transform) {
     let tw = ceil(t.xs, t.bits);
-    for x in 0..t.xs {
-        let m = get(&t.data, (y >> t.bits) * tw + (x >> t.bits));
+    let row = &mut row.as_chunks_mut::<4>().0[..t.xs];
+    // One multiplier a tile.
+    for (x, tile) in row.chunks_mut(1 << t.bits).enumerate() {
+        let m = get(&t.data, (y >> t.bits) * tw + x);
         let (gr, gb, rb) = (
             i32::from(m as i8),
             i32::from((m >> 8) as i8),
             i32::from((m >> 16) as i8),
         );
-        let px = get(row, x);
-        let g = i32::from((px >> 8) as i8);
-        let r = ((px >> 16) as u8).wrapping_add(((gr * g) >> 5) as u8);
-        let b = (px as u8)
-            .wrapping_add(((gb * g) >> 5) as u8)
-            .wrapping_add(((rb * i32::from(r as i8)) >> 5) as u8);
-        put(
-            row,
-            x,
-            (px & 0xff00ff00) | u32::from(r) << 16 | u32::from(b),
-        );
+        for p in tile {
+            let px = u32::from_le_bytes(*p);
+            let g = i32::from((px >> 8) as i8);
+            let r = ((px >> 16) as u8).wrapping_add(((gr * g) >> 5) as u8);
+            let b = (px as u8)
+                .wrapping_add(((gb * g) >> 5) as u8)
+                .wrapping_add(((rb * i32::from(r as i8)) >> 5) as u8);
+            *p = ((px & 0xff00ff00) | u32::from(r) << 16 | u32::from(b)).to_le_bytes();
+        }
     }
 }
 
 fn sub_green(a: &mut [u8]) {
-    for i in 0..a.len() / 4 {
-        let px = get(a, i);
+    for p in a.as_chunks_mut::<4>().0 {
+        let px = u32::from_le_bytes(*p);
         let g = (px >> 8) & 0xff;
-        put(
-            a,
-            i,
-            (px & 0xff00ff00) | ((px & 0xff0000) + (g << 16)) & 0xff0000 | ((px & 0xff) + g) & 0xff,
-        );
+        *p = ((px & 0xff00ff00)
+            | ((px & 0xff0000) + (g << 16)) & 0xff0000
+            | ((px & 0xff) + g) & 0xff)
+            .to_le_bytes();
     }
 }
 
