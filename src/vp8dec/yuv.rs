@@ -3,6 +3,8 @@
 use super::Frame;
 use crate::Error;
 use crate::limits::check_cancel;
+use crate::simd::dec_yuv;
+use std::ops::Range;
 use std::sync::atomic::AtomicBool;
 
 fn mult_hi(v: i32, c: i32) -> i32 {
@@ -33,6 +35,30 @@ fn px(row: &mut [u8], step: usize, x: usize, y: u8, u: i32, v: i32) {
     }
 }
 
+/// The pixel pairs `from` of a row from its second pixel on: pair k is the pixels
+/// `y[2k..2k + 2]`, from the chroma samples k and k + 1. The scalar reference of
+/// `dec_yuv::PairsFn`, which describes the arguments.
+pub(crate) fn pairs(
+    dst: &mut [u8],
+    y: &[u8],
+    near: [&[u8]; 2],
+    far: [&[u8]; 2],
+    step: usize,
+    from: Range<usize>,
+) {
+    for k in from {
+        let (mut l, mut rr) = ([0i32; 2], [0i32; 2]);
+        for c in 0..2 {
+            let (n0, n1) = (i32::from(near[c][k]), i32::from(near[c][k + 1]));
+            let (f0, f1) = (i32::from(far[c][k]), i32::from(far[c][k + 1]));
+            l[c] = (((n0 + 3 * n1 + 3 * f0 + f1 + 8) >> 3) + n0) >> 1;
+            rr[c] = (((n1 + 3 * n0 + 3 * f1 + f0 + 8) >> 3) + n1) >> 1;
+        }
+        px(dst, step, 2 * k, y[2 * k], l[0], l[1]);
+        px(dst, step, 2 * k + 1, y[2 * k + 1], rr[0], rr[1]);
+    }
+}
+
 impl Frame {
     /// Converts rows r0 to r1 (exclusive) into `dst`, which holds just those rows: 3 bytes a
     /// pixel, or 4 with alpha 255 if `step` is 4. `cancel` is checked once a row.
@@ -45,6 +71,7 @@ impl Frame {
         cancel: &AtomicBool,
     ) -> Result<(), Error> {
         let (w, cw, ch) = (self.w, self.w.div_ceil(2), self.h.div_ceil(2));
+        let simd = dec_yuv::selected();
         for r in r0..r1 {
             check_cancel(cancel)?;
             // Chroma row nearest to r and the next nearest (the same at the edges).
@@ -71,19 +98,9 @@ impl Frame {
                 uv[c] = (3 * i32::from(near[c][0]) + i32::from(far[c][0]) + 2) >> 2;
             }
             px(row, step, 0, y[0], uv[0], uv[1]);
-            for x in 1..cw {
-                let (mut l, mut rr) = ([0i32; 2], [0i32; 2]); // pixels 2x-1 and 2x
-                for c in 0..2 {
-                    let (n0, n1) = (i32::from(near[c][x - 1]), i32::from(near[c][x]));
-                    let (f0, f1) = (i32::from(far[c][x - 1]), i32::from(far[c][x]));
-                    l[c] = (((n0 + 3 * n1 + 3 * f0 + f1 + 8) >> 3) + n0) >> 1;
-                    rr[c] = (((n1 + 3 * n0 + 3 * f1 + f0 + 8) >> 3) + n1) >> 1;
-                }
-                px(row, step, 2 * x - 1, y[2 * x - 1], l[0], l[1]);
-                if 2 * x < w {
-                    px(row, step, 2 * x, y[2 * x], rr[0], rr[1]);
-                }
-            }
+            let (rest, odd) = (&mut row[step..], &y[1..]);
+            let done = simd.map_or(0, |f| f(rest, odd, near, far, step));
+            pairs(rest, odd, near, far, step, done..cw - 1);
             if w & 1 == 0 {
                 let last = cw - 1;
                 for c in 0..2 {

@@ -2,9 +2,9 @@
 //! dwebp. Follows libwebp's src/dec (vp8_dec.c, tree_dec.c, quant_dec.c, frame_dec.c, io_dec.c)
 //! and src/dsp (dec.c, upsampling.c, yuv.h), BSD-3-Clause; see NOTICE.
 
-mod filter;
+pub(crate) mod filter;
 mod pred;
-mod yuv;
+pub(crate) mod yuv;
 
 use crate::Error;
 use crate::limits::{Budget, cap_bytes, check_cancel, fit_zeroed};
@@ -129,6 +129,7 @@ impl<'a> BoolDec<'a> {
     }
 
     /// One bit with probability prob/256 of being 0.
+    #[inline(always)]
     fn bit(&mut self, prob: u8) -> u32 {
         let mut rng = self.rng;
         if self.bits < 0 {
