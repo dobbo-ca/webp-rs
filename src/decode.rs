@@ -572,12 +572,14 @@ impl Planar {
         limits: &Limits,
         cancel: &AtomicBool,
     ) -> Result<(), Error> {
-        if y0 > y1 || y1 > self.height || dst.len() != 3 * self.width * (y1 - y0) {
+        // The frame's own size: `width` and `height` are the caller's to change.
+        let (w, h) = (self.frame.w, self.frame.h);
+        if y0 > y1 || y1 > h || dst.len() != 3 * w * (y1 - y0) {
             return Err(Error::InvalidArgument(
                 "rgb rows out of range or dst of the wrong size",
             ));
         }
-        Budget::new(limits).par_rows(dst, 3 * self.width, |band, r0, r1| {
+        Budget::new(limits).par_rows(dst, 3 * w, |band, r0, r1| {
             self.frame.rows(band, y0 + r0, y0 + r1, 3, cancel)
         })
     }

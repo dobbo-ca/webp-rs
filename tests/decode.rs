@@ -466,3 +466,31 @@ fn a_cached_pixel_goes_into_the_cache() {
         [200, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0]
     );
 }
+
+/// `Planar::rgb` converts the decoded frame, so a caller's change of the public size is refused.
+#[test]
+fn planar_rgb_after_the_public_size_was_changed() {
+    let data = read("lossy_photo_a.webp");
+    let l = Limits::default();
+    let p = webp::decode_planar(&data, &l, &NO_CANCEL).unwrap();
+    let (w, h) = (p.width, p.height);
+    // The size set and a dst length that matches it (the last one has none).
+    let cases = [
+        (w / 2, h, 3 * (w / 2) * h),
+        (w, h + 40, 3 * w * (h + 40)),
+        (0, h, 0),
+        (usize::MAX, h, 0),
+    ];
+    for (cw, ch, len) in cases {
+        let mut p = webp::decode_planar(&data, &l, &NO_CANCEL).unwrap();
+        (p.width, p.height) = (cw, ch);
+        let mut dst = vec![0u8; len];
+        assert!(
+            matches!(
+                p.rgb(&mut dst, 0, ch, &l, &NO_CANCEL),
+                Err(Error::InvalidArgument(_))
+            ),
+            "{cw}x{ch}"
+        );
+    }
+}
