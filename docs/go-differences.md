@@ -20,3 +20,10 @@
 Errors Go returns unwrapped from the VP8 and VP8L decoders keep their own variants (`Vp8Header`,
 `Vp8Truncated`, `Vp8lHeader`, `Vp8lTruncated`, `Vp8lBitstream`, `PrefixCode`); those it wraps in
 `ErrFormat` (header errors, anything from an ALPH chunk) are `Error::Format`.
+
+## Output
+
+One decode differs from webp-go, which has not been changed. A lossless stream that reads a
+colour-cache slot nothing has set gets pixel 0. This crate, like libwebp and RFC 9649, then puts
+that pixel into slot 0 of the cache; webp-go does not, so a later read of slot 0 can differ. Only
+hand-made or unusual encoders write such a stream. A parity run that shows it is not a port bug.
