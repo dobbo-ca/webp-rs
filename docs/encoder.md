@@ -8,6 +8,14 @@ bit for bit what the Go encoder uses on every machine (`f64::mul_add` is the exp
 plain Rust products are never fused). The encoder tests pin cwebp's output by SHA-256 (the
 `match_libwebp` goldens in `tests/encode.rs`) and check the reconstruction against the decoder.
 
+The first partition (the macroblock modes) holds at most 512 KiB. When it comes out larger, the
+macroblock pass runs again from the source with half the budget for the i4 modes of a macroblock,
+as often as needed, before the call gives `Error::Unsupported`. `match_libwebp` at methods 3 to 6
+follows libwebp's VP8EncTokenLoop: its first pass has a budget, and its cost estimate over
+512 KiB - 2 KiB starts the next one. The default path has no budget on its first pass and retries
+only when the coded size does not fit, so an image that fits keeps its bytes. Each pass costs as
+much as the first.
+
 Ported from Go's fast paths: `lwDedup` (equal predictions share a rate-distortion trial in
 `match_libwebp`; a test compares it with the dedup off), the asm kernels and their batch forms
 (`quantAsm`, `residualAsm`, `idctAddAsm`, `resCostAsm`, `costGridAsm`, `cost4Asm`, the batched

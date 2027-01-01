@@ -574,3 +574,101 @@ fn nan_quality_is_quality_100() {
         }
     }
 }
+
+/// A 6000 wide gradient with mild noise, whose first partition is near 512 KiB from about 3200
+/// rows up at quality 90.
+fn big_gradient(h: usize, holes: bool) -> Img {
+    let (w, mut s) = (6000, 0x1234_5678u32);
+    let mut pix = Vec::with_capacity(4 * w * h);
+    for y in 0..h {
+        for x in 0..w {
+            s ^= s << 13;
+            s ^= s >> 17;
+            s ^= s << 5;
+            let g = ((x * 3 + y * 2) / 8 % 160 + (x / 5 + y / 7) % 2 * 30) as u32;
+            let n = |k: u32| ((s >> k) & 0xff) * 40 / 255;
+            let a = match () {
+                _ if !holes => 255,
+                _ if (x / 400 + y / 300) % 7 == 0 => 0,
+                _ if (x / 333) % 5 == 0 => 128,
+                _ => 255,
+            };
+            pix.extend_from_slice(&[(g + n(0)) as u8, (g + n(8)) as u8, (g + n(16)) as u8, a]);
+        }
+    }
+    Img::Nrgba(w, h, pix)
+}
+
+/// libwebp halves its i4 header budget and runs the macroblock pass again while the estimated
+/// first partition is over 512 KiB - 2 KiB: at 3248 rows it still fits uncut but is over that
+/// margin, at 4000 rows it does not fit. The hashes are of `cwebp -q 90 -m <method>` (1.6.0).
+#[test]
+fn match_libwebp_retries_a_full_first_partition() {
+    let cases = [
+        (
+            3248,
+            [
+                "441f9ad6c27b1d3e1e2943898d5f5b9d6984183c0a21056db2cf15b87bba8c7c",
+                "ebe08702644fa4b883f0d61c7fb7a97b10268527f83b58434a951b2a4dca219f",
+                "7e14efde55ad26b077738a1c49031617d147d3d0ec21142f2cd108bf52b4d1e0",
+                "443fa628b61db9e0b6d3d45eada4cedc5fd48882a0eabe7703537789bb4ce82c",
+            ],
+        ),
+        (
+            4000,
+            [
+                "aa9aeb372c7cc23277defc1fdf6e55a7ef5534d18b670e5b7a690089367faa4c",
+                "723ed3df54dc9d7d7d8bcf33a7bfd57fa598e2d945dfc36e09747576efa4350f",
+                "f14c7b965a026de68d1231ee9a3078e31c025abc5f3da7a1bdae2ff26a5d4934",
+                "289642dd6cfd678ff47751e92ee2d7f24662649b7511efcdca299567c66fa064",
+            ],
+        ),
+    ];
+    for (h, hashes) in cases {
+        let img = big_gradient(h, false);
+        for (method, want) in (3..).zip(hashes) {
+            let o = Options {
+                quality: 90.0,
+                method,
+                match_libwebp: true,
+                ..Options::default()
+            };
+            assert_eq!(sha256(&img.encode(&o)), want, "{h} rows, method {method}");
+        }
+    }
+}
+
+/// With see-through areas the analysis merges two segments. libwebp's second call of
+/// VP8SetSegmentParams then fills the unused slot differently from its first.
+#[test]
+fn match_libwebp_retry_with_alpha_and_merged_segments() {
+    let o = Options {
+        quality: 90.0,
+        match_libwebp: true,
+        alpha_libwebp16: true,
+        ..Options::default()
+    };
+    assert_eq!(
+        sha256(&big_gradient(4000, true).encode(&o)),
+        "596b9d4eba2a5f028fd39e01e5bbb906c3cc6e04ffe04e35b4e6f4c36ba0c860"
+    );
+}
+
+/// The default path retries with fewer i4 macroblocks instead of refusing the image.
+#[test]
+fn a_full_first_partition_encodes() {
+    let img = big_gradient(4000, false);
+    let o = Options {
+        quality: 90.0,
+        ..Options::default()
+    };
+    let m = dec(&img.encode(&o));
+    let Img::Nrgba(w, h, pix) = &img else {
+        unreachable!()
+    };
+    assert_eq!((m.width, m.height), (*w, *h));
+    let err: u64 = (m.pix.iter().zip(pix))
+        .map(|(&a, &b)| u64::from(a.abs_diff(b)))
+        .sum();
+    assert!(err / (3 * w * h) as u64 <= 8, "mean error too high: {err}");
+}

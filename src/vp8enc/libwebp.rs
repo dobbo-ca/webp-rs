@@ -290,6 +290,14 @@ impl LwState {
         self.diffuse = quality <= 98.0; // ERROR_DIFFUSION_QUALITY
     }
 
+    /// Starts another pass over the same frame. As libwebp, it keeps the probabilities and cost
+    /// tables the last refresh left.
+    pub(crate) fn next_pass(&mut self) {
+        self.stats.fill(0);
+        self.cnt = self.max;
+        self.max_edge = [0; 4];
+    }
+
     /// FinalizeTokenProbas; it reports a prob off its default.
     pub(crate) fn finalize(&mut self) -> bool {
         let c = costs();
@@ -743,8 +751,7 @@ impl Worker<'_> {
                     break;
                 }
                 hdr += p.h;
-                if hdr > 65536 {
-                    // max_i4_header_bits at method 4
+                if hdr > self.sh.i4_budget {
                     i16m = true;
                     break;
                 }
@@ -929,6 +936,33 @@ impl Enc<'_> {
                 }
             }
         }
+    }
+
+    /// VP8EncTokenLoop's size_p0: every macroblock's mode cost plus segment_hdr.size, in 1/256
+    /// bit.
+    pub(crate) fn size_p0(&self, s: &Segs) -> u64 {
+        let c = costs();
+        let mut size = 0;
+        for (i, mb) in self.mbs.iter().enumerate() {
+            let (mbx, mby) = (i % self.mbw, i / self.mbw);
+            let mut h = UV_COST_LW[mb.uv as usize];
+            if mb.i16 {
+                h += i64::from(c.i16[mb.modes[0] as usize]);
+            } else {
+                h += 211;
+                for n in 0..16 {
+                    let (above, left) = self.ctx_modes(mbx, mby, n);
+                    h += i64::from(c.i4[above as usize][left as usize][mb.modes[n] as usize]);
+                }
+            }
+            if s.n > 1 {
+                let (hi, lo) = (usize::from(mb.seg >= 2), usize::from(mb.seg & 1));
+                h += i64::from(c.bit[hi][s.probs[0] as usize]);
+                h += i64::from(c.bit[lo][s.probs[1 + hi] as usize]);
+            }
+            size += h as u64;
+        }
+        size
     }
 }
 

@@ -285,6 +285,7 @@ impl Worker<'_> {
         }
 
         let mut i16m = false;
+        let mut hdr = 0i64;
         let mut score = i64::from(c.bit[0][145]) * lam.mode;
         let (mut l, mut t) = (*left, self.top);
         // pred4_all rewrites all of pr.
@@ -360,7 +361,8 @@ impl Worker<'_> {
                 }
             }
             score += b_score;
-            if score >= s16 {
+            hdr += i64::from(c.i4[above as usize][lft as usize][best as usize]);
+            if score >= s16 || hdr > self.sh.i4_budget {
                 i16m = true;
                 break;
             }

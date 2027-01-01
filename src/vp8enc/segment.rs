@@ -20,6 +20,8 @@ pub(crate) struct Segs {
     pub probs: [u8; 3],
     pub dq_uv_ac: i32,
     pub update_map: bool,
+    /// The filter level `use_spare_slots` gives the unused slots.
+    pub spare_level: i32,
 }
 
 /// GetProba, frame_enc.c:189-193.
@@ -31,6 +33,16 @@ fn seg_prob(a: usize, b: usize) -> u8 {
 }
 
 impl Segs {
+    /// The slots from `n` up as a later VP8SetSegmentParams call fills them, quant_enc.c: they
+    /// take slot 0's quantiser, and the filter strength of that quantiser with the beta the first
+    /// call left in them.
+    pub(crate) fn use_spare_slots(&mut self) {
+        for i in self.n..4 {
+            self.quant[i] = self.quant[0];
+            self.level[i] = self.spare_level;
+        }
+    }
+
     /// SetSegmentProbas, frame_enc.c:202-230.
     pub(crate) fn set_probs(&mut self, mbs: &mut [MbInfo]) {
         let mut c = [0usize; 4];
@@ -238,12 +250,14 @@ impl Enc<'_> {
         let mut s = Segs::default();
         let amp = 9.0 / 2560.0; // 0.9 * 50 / 100 / 128
         let c0 = quality_compression(q);
+        let mut betas = [0; 4];
         for (i, &c) in centers.iter().enumerate() {
             let alpha = (255 * (c - avg) / (hi - lo)).clamp(-127, 127);
             let beta = (255 * (c - lo) / (hi - lo)).clamp(0, 255);
             let v = 127.0 * (1.0 - pow(c0, 1.0 - amp * f64::from(alpha)));
             s.quant[i] = (v as i32).clamp(0, 127);
             s.level[i] = filter_level(s.quant[i] as usize, beta);
+            betas[i] = beta;
         }
         s.dq_uv_ac = ((uv_alpha - 64) * 10 / 70 * 50 / 100).clamp(-4, 6);
 
@@ -259,6 +273,7 @@ impl Enc<'_> {
             if s2 == n {
                 s.quant[n] = s.quant[s1];
                 s.level[n] = s.level[s1];
+                betas[n] = betas[s1];
                 n += 1;
             }
         }
@@ -272,6 +287,7 @@ impl Enc<'_> {
             }
         }
         s.n = n;
+        s.spare_level = filter_level(s.quant[0] as usize, betas[n - 1]);
         s.set_probs(&mut self.mbs);
         Ok(s)
     }
@@ -290,6 +306,7 @@ impl Enc<'_> {
         }
         s.dq_uv_ac = ((-64) * 10 / 70 * 50 / 100i32).clamp(-4, 6);
         s.n = 1;
+        s.spare_level = s.level[0];
         s.set_probs(&mut self.mbs);
         s
     }

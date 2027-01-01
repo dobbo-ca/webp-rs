@@ -35,6 +35,11 @@ use tokens::{MAX_MB_TOK, NzCtx, TokBuf, emit, emit2, finalize_probs, record_chro
 use transform::{Dst, rgba_to_ycbcr};
 use wave::{Piece, Wave};
 
+const PART0_TOO_LARGE: &str = "first partition too large";
+
+/// libwebp's max_i4_header_bits at partition_limit 0, in 1/256 bit per macroblock.
+const I4_BUDGET: i64 = 1 << 16;
+
 #[derive(Clone, Copy, Default)]
 pub(crate) struct MbInfo {
     pub skip: bool,
@@ -67,6 +72,9 @@ pub(crate) struct Enc<'a> {
     segments: i32,
     lw_on: bool,
     lw: Option<Box<LwState>>,
+    /// The most a macroblock's i4 modes may cost before it is coded as i16. It is halved while
+    /// the first partition comes out too large. The default path has no limit until then.
+    i4_budget: i64,
     alpha16: bool,
     legacy_alpha: bool,
     mbs: Vec<MbInfo>,
@@ -178,6 +186,11 @@ impl<'a> Enc<'a> {
             segments: opts.segments,
             lw_on: opts.match_libwebp,
             lw: None,
+            i4_budget: if opts.match_libwebp && opts.method >= 3 {
+                I4_BUDGET
+            } else {
+                i64::MAX
+            },
             alpha16: opts.alpha_libwebp16,
             legacy_alpha: opts.legacy_alpha,
             mbs: Vec::new(),
@@ -238,7 +251,7 @@ impl Enc<'_> {
                     e.analyze(e.quality, e.method)?
                 };
                 check_cancel(e.cancel)?;
-                e.encode_frame(&mut s)
+                e.encode_frame(&mut s, src)
             },
             out,
         )
@@ -314,6 +327,25 @@ impl Enc<'_> {
 
     fn load(&mut self, src: &Source) -> Result<(), Error> {
         self.alloc_planes()?;
+        self.fill_planes(src)
+    }
+
+    /// Fills the planes again, over the reconstruction a macroblock pass left in them. The
+    /// cleanup needs the alpha plane, which the ALPH thread may be reading, so it is made again
+    /// in a second buffer that is freed after.
+    fn reload(&mut self, src: &Source) -> Result<(), Error> {
+        let alpha = std::mem::take(&mut self.alpha);
+        let r = self.fill_planes(src);
+        let again = std::mem::replace(&mut self.alpha, alpha);
+        self.budget.release(again.capacity() as u64);
+        // load_premul charges its kept strip each time.
+        if self.has_alpha && matches!(src, Source::Rgba { .. }) {
+            self.budget.release(self.strip.capacity() as u64);
+        }
+        r
+    }
+
+    fn fill_planes(&mut self, src: &Source) -> Result<(), Error> {
         let (w, h) = (self.w, self.h);
         match *src {
             Source::Rgba { pix, stride } => {
@@ -509,7 +541,11 @@ impl Enc<'_> {
     /// Runs the MB pass as a wavefront over the MB rows (see `wave`). On the libwebp path it runs
     /// segment by segment: before each the tables are refreshed from the tokens of all MBs before
     /// it, as libwebp refreshes them before every so many MBs.
-    fn encode_frame(&mut self, s: &mut Segs) -> Result<Parts, Error> {
+    ///
+    /// While the first partition is too large for its 19 bit size, the pass runs again from `src`
+    /// with half the i4 header budget, as VP8EncTokenLoop does. On the libwebp path libwebp's
+    /// cost estimate decides that, on the default path the coded size.
+    fn encode_frame(&mut self, s: &mut Segs, src: &Source) -> Result<Parts, Error> {
         for i in 0..4 {
             self.seg_q[i] = new_quant(s.quant[i] as usize, s.dq_uv_ac);
             self.seg_lam[i] = new_lambdas(&self.seg_q[i]);
@@ -528,30 +564,46 @@ impl Enc<'_> {
             }
         }
         let n = self.mbw * self.mbh;
-        let mut nskip = 0;
-        if lw {
-            let (mut k0, mut carry) = (0, None);
-            while k0 < n {
-                let len = self.lw.as_mut().map_or(n - k0, |l| l.segment(n - k0));
-                let p0 = self.wave.pieces.len();
-                let (c, _, edge) = self.encode_rows(k0, k0 + len, true, carry, workers)?;
-                carry = c;
-                if let Some(l) = self.lw.as_mut() {
-                    // VP8RecordStats in raster order, as the halving makes the order count.
-                    for p in &self.wave.pieces[p0..] {
-                        l.record(self.wave.toks(p));
+        loop {
+            if lw {
+                let (mut k0, mut carry) = (0, None);
+                while k0 < n {
+                    let len = self.lw.as_mut().map_or(n - k0, |l| l.segment(n - k0));
+                    let p0 = self.wave.pieces.len();
+                    let (c, _, edge) = self.encode_rows(k0, k0 + len, true, carry, workers)?;
+                    carry = c;
+                    if let Some(l) = self.lw.as_mut() {
+                        // VP8RecordStats in raster order, as the halving makes the order count.
+                        for p in &self.wave.pieces[p0..] {
+                            l.record(self.wave.toks(p));
+                        }
+                        for (m, e) in l.max_edge.iter_mut().zip(edge) {
+                            *m = (*m).max(e);
+                        }
                     }
-                    for (m, e) in l.max_edge.iter_mut().zip(edge) {
-                        *m = (*m).max(e);
-                    }
+                    k0 += len;
                 }
-                k0 += len;
+                // PARTITION0_SIZE_LIMIT, frame_enc.c:37.
+                if self.i4_budget == 0 || self.size_p0(s) <= ((1 << 19) - 2048) << 11 {
+                    self.adjust_filter(s);
+                    return self.write_frame(s, 0);
+                }
+                // Each pass of libwebp sets the segment parameters again.
+                s.use_spare_slots();
+            } else {
+                let nskip = self.encode_rows(0, n, false, None, workers)?.1;
+                match self.write_frame(s, nskip) {
+                    Err(Error::Unsupported(PART0_TOO_LARGE)) if self.i4_budget > 0 => {}
+                    r => return r,
+                }
             }
-            self.adjust_filter(s);
-        } else {
-            nskip = self.encode_rows(0, n, false, None, workers)?.1;
+            self.i4_budget = self.i4_budget.min(I4_BUDGET) >> 1;
+            self.reload(src)?;
+            self.wave.rewind();
+            if let Some(l) = self.lw.as_mut() {
+                l.next_pass();
+            }
         }
-        self.write_frame(s, nskip)
     }
 
     /// Exact at qi 0; DC predicts the rest.
@@ -656,7 +708,11 @@ impl Enc<'_> {
         }
         let a_len = p0.finish().len();
         if a_len >= 1 << 19 {
-            return Err(Error::Unsupported("first partition too large"));
+            // Give back the buffer and what this call charged: a retry charges them again.
+            self.pbufs[0] = p0.buf;
+            let kept: usize = self.pbufs.iter().map(Vec::capacity).sum();
+            self.budget.release(kept as u64);
+            return Err(Error::Unsupported(PART0_TOO_LARGE));
         }
         let tag = frame_tag(self.w, self.h, a_len);
         let mut p1 = BoolEncoder {

@@ -27,3 +27,9 @@ One decode differs from webp-go, which has not been changed. A lossless stream t
 colour-cache slot nothing has set gets pixel 0. This crate, like libwebp and RFC 9649, then puts
 that pixel into slot 0 of the cache; webp-go does not, so a later read of slot 0 can differ. Only
 hand-made or unusual encoders write such a stream. A parity run that shows it is not a port bug.
+
+One encode differs too. Where the first partition comes out over its 512 KiB limit (detailed
+images from about 24 MP, fewer at high quality), webp-go fails with "first partition too large".
+This crate runs the macroblock pass again with half the i4 header budget, as libwebp does
+([encoder.md](encoder.md)). With `match_libwebp` at methods 3 to 6 that also changes the bytes of
+images a little under the limit, which webp-go writes but cwebp does not.
