@@ -405,3 +405,92 @@ fn decode_planar_alpha() {
     );
     webp::decode_planar(&data, &l, &NO_CANCEL).unwrap();
 }
+
+/// A 3x1 VP8L image with a 2-entry colour cache: an opaque literal that hashes to slot 0, then
+/// slot 1, which nothing has set (so the pixel is 0), then slot 0. Every pixel goes into the cache,
+/// so the second one, 0, which hashes to slot 0, replaces the literal there and the third pixel is
+/// 0. `dwebp` 1.6.0 gives these 12 bytes.
+#[test]
+fn a_cached_pixel_goes_into_the_cache() {
+    let (mut b, mut at) = (Vec::new(), 0);
+    let mut w = |v: u32, n: usize| {
+        for i in 0..n {
+            if at % 8 == 0 {
+                b.push(0u8);
+            }
+            *b.last_mut().unwrap() |= ((v >> i & 1) as u8) << (at % 8);
+            at += 1;
+        }
+    };
+    // Signature, width - 1, height - 1, alpha is used, version.
+    for (v, n) in [(0x2f, 8), (2, 14), (0, 14), (1, 1), (0, 3)] {
+        w(v, n);
+    }
+    // No transform, a colour cache of 1 bit, no meta prefix codes.
+    for (v, n) in [(0, 1), (1, 1), (1, 4), (0, 1)] {
+        w(v, n);
+    }
+    // Green: a normal code. The code lengths 0, 1 and 2 are coded as 0, 10 and 11.
+    w(0, 1);
+    w(1, 4);
+    for l in [0, 0, 1, 2, 2] {
+        w(l, 3);
+    }
+    w(0, 1);
+    for s in 0..256 + 24 + 2 {
+        match s {
+            0 => w(0b01, 2),         // length 1: the literal green 0 is coded as 0
+            280 | 281 => w(0b11, 2), // length 2: cache slots 0 and 1 are 10 and 11
+            _ => w(0, 1),
+        }
+    }
+    // Red, blue 0, alpha 255, distance 0: one symbol each, which takes no bits.
+    const RED: u32 = 200;
+    for s in [RED, 0, 255, 0] {
+        w(0b101, 3);
+        w(s, 8);
+    }
+    w(0, 1); // the literal
+    w(0b11, 2); // slot 1
+    w(0b01, 2); // slot 0
+    if b.len() % 2 == 1 {
+        b.push(0);
+    }
+    let mut f = b"RIFF".to_vec();
+    f.extend((b.len() as u32 + 12).to_le_bytes());
+    f.extend(b"WEBPVP8L");
+    f.extend((b.len() as u32).to_le_bytes());
+    f.extend(&b);
+    assert_eq!(
+        dec(&f).unwrap().pix,
+        [200, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0]
+    );
+}
+
+/// `Planar::rgb` converts the decoded frame, so a caller's change of the public size is refused.
+#[test]
+fn planar_rgb_after_the_public_size_was_changed() {
+    let data = read("lossy_photo_a.webp");
+    let l = Limits::default();
+    let p = webp::decode_planar(&data, &l, &NO_CANCEL).unwrap();
+    let (w, h) = (p.width, p.height);
+    // The size set and a dst length that matches it (the last one has none).
+    let cases = [
+        (w / 2, h, 3 * (w / 2) * h),
+        (w, h + 40, 3 * w * (h + 40)),
+        (0, h, 0),
+        (usize::MAX, h, 0),
+    ];
+    for (cw, ch, len) in cases {
+        let mut p = webp::decode_planar(&data, &l, &NO_CANCEL).unwrap();
+        (p.width, p.height) = (cw, ch);
+        let mut dst = vec![0u8; len];
+        assert!(
+            matches!(
+                p.rgb(&mut dst, 0, ch, &l, &NO_CANCEL),
+                Err(Error::InvalidArgument(_))
+            ),
+            "{cw}x{ch}"
+        );
+    }
+}

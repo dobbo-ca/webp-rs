@@ -18,6 +18,12 @@ const WINDOW_OFFSETS_MAX: usize = 32;
 /// The passes over the pixels look at the cancel flag once this many pixels.
 pub(super) const CHECK_EVERY: usize = 1 << 10;
 
+#[cfg(test)]
+thread_local! {
+    /// The pixel runs the box pass of this thread's encodes has walked.
+    pub(super) static BOX_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// PixOrCopy: a literal argb or a copy (len, distance).
 #[derive(Clone, Copy, Default)]
 pub(super) struct PixOrCopy {
@@ -421,6 +427,7 @@ pub(super) fn backward_references_lz77_box(
     let mut off_ind = [0usize; WINDOW_OFFSETS_MAX]; // into window_offsets
     let mut off_ind_new = [0usize; WINDOW_OFFSETS_MAX];
     let mut match_end = [0usize; WINDOW_OFFSETS_MAX]; // exact match end, or 0
+    let mut match_min = [0usize; WINDOW_OFFSETS_MAX]; // pixels before it are known to match
     let mut max_wo = 0usize;
     let mut window_offsets_size = 0usize;
     let mut window_offsets_new_size = 0usize;
@@ -535,11 +542,17 @@ pub(super) fn backward_references_lz77_box(
                 // Inside a known match, no walk.
                 let mut curr_length = match_end[k] as i64 - i as i64;
                 if curr_length <= 0 {
-                    curr_length = 0;
-                    let mut j = i;
-                    let mut j_offset = i - wo;
+                    // Resume where the last walk at this offset stopped.
+                    let mut j = match_min[k].max(i);
+                    let mut j_offset = j - wo;
+                    curr_length = (j - i) as i64;
                     // Sum the matching run lengths.
-                    loop {
+                    while curr_length <= MAX_LENGTH as i64
+                        && j < pix_count
+                        && argb[j_offset] == argb[j]
+                    {
+                        #[cfg(test)]
+                        BOX_STEPS.set(BOX_STEPS.get() + 1);
                         let counts_j_offset = i64::from(counts[j_offset]);
                         let counts_j = i64::from(counts[j]);
                         if counts_j_offset != counts_j {
@@ -553,13 +566,8 @@ pub(super) fn backward_references_lz77_box(
                         curr_length += counts_j_offset;
                         j_offset += counts_j_offset as usize;
                         j += counts_j_offset as usize;
-                        if !(curr_length <= MAX_LENGTH as i64
-                            && j < pix_count
-                            && argb[j_offset] == argb[j])
-                        {
-                            break;
-                        }
                     }
+                    match_min[k] = j;
                     // Only an uncapped walk is exact.
                     if curr_length <= MAX_LENGTH as i64 {
                         match_end[k] = i + curr_length as usize;

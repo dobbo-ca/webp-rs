@@ -29,6 +29,12 @@ From the `Limits` rules ([limits.md](limits.md)):
     built at the first stage that has work for a second thread, so `metadata`, a lossless decode,
     a small opaque encode or a small image never builds it.
   - A panic on a pool thread is caught and returned as `Error::Internal`.
+- A call made on a rayon worker, of any pool (in a parallel iterator, `scope`, `spawn` or
+  `install`), runs on that thread alone, as with `max_threads: 1`, whatever `max_threads` and
+  `pool` say; the output is the same. A worker that waits for a stage would run other queued jobs
+  of its own pool: the caller's next call would start on the same stack (until it overflows) and
+  take any lock or `RefCell` borrow held across this one again. So loop over many images in rayon,
+  and make the call for one large image from a thread that is not a rayon worker.
 
 ## The encoder's wavefront
 

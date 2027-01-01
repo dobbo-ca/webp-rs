@@ -23,7 +23,11 @@ Every entry point takes a `Limits`; there is no unlimited call.
   return `Ok` on one run and the error on another, depending on how the threads interleave. The
   bytes of an `Ok` result do not depend on it. The crate has no dependency on another port, so
   there are no nested calls to share the budget with.
-- Threads and pools: see [threading.md](threading.md).
+- An encode whose first partition is too large runs its macroblock pass again
+  ([encoder.md](encoder.md)). With alpha, that charges a second alpha plane while the source is
+  converted again.
+- Threads and pools: see [threading.md](threading.md). A call made on a rayon worker runs as with
+  `max_threads: 1`.
 - `Encoder` is `encode` with the working buffers kept between calls (Go's `webp.Encoder`), for
   encoding many images: `let mut enc = Encoder::new(); enc.encode(w, h, &src, &o, &limits,
   &cancel)?`, or `enc.encode_into(.., &mut out)` to write into a `Vec` that keeps its capacity.

@@ -45,6 +45,7 @@ Every entry point takes a `Limits`; there is no unlimited call.
 - `max_threads: 1` spawns no thread and never touches a pool. The output is the same for every
   `max_threads` and pool. A caller's `Limits::pool` always wins; without one, a call above 1
   thread uses the crate's shared pool, built lazily with at most `available_parallelism` threads.
+  A call made on a rayon worker runs as with `max_threads: 1`.
 - `cancel: &AtomicBool` is checked by every thread of the call; once set, the call returns
   `Error::Cancelled`.
 

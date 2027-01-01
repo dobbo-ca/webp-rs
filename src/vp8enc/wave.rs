@@ -167,6 +167,17 @@ impl Wave {
         fit_with(budget, &mut self.prog, mbh)
     }
 
+    /// Empties the tokens, pieces and row progress, for another pass over the frame.
+    pub(crate) fn rewind(&mut self) {
+        for w in &mut self.wk {
+            w.tok.clear();
+        }
+        self.pieces.clear();
+        for p in &mut self.prog {
+            *p.get_mut() = 0;
+        }
+    }
+
     /// The tokens of piece `p`.
     pub(crate) fn toks(&self, p: &Piece) -> &[u16] {
         &self.wk[p.buf].tok[p.a..p.b]
@@ -192,6 +203,8 @@ pub(crate) struct Shared<'a> {
     pub seg_lam: &'a [Lambdas; 4],
     /// The libwebp state with the segment's tables, on that path.
     pub lw: Option<&'a LwState>,
+    /// `Enc::i4_budget`.
+    pub i4_budget: i64,
     budget: &'a Budget,
     cancel: &'a AtomicBool,
     ring: &'a [Slot],
@@ -500,6 +513,7 @@ impl Enc<'_> {
             seg_q: &self.seg_q,
             seg_lam: &self.seg_lam,
             lw: if lw { self.lw.as_deref() } else { None },
+            i4_budget: self.i4_budget,
             budget: self.budget,
             cancel: self.cancel,
             ring: &w.ring,

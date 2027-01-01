@@ -517,7 +517,10 @@ impl Dec<'_> {
                     gb = group_at(x, y);
                 }
             } else if s < 256 + 24 + cache.len() {
-                put(a, slot(ring_n, pos), cache[s - 256 - 24]);
+                // A hit goes back in too: an unset slot holds 0, which belongs in slot 0.
+                let px = cache[s - 256 - 24];
+                put(a, slot(ring_n, pos), px);
+                cache[(px.wrapping_mul(0x1e35a7bd) >> cshift) as usize] = px;
                 pos += 1;
                 x += 1;
                 if x == xs {

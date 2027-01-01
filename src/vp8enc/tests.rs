@@ -108,7 +108,8 @@ fn enc_frame<'a>(
     set_segs: bool,
 ) -> (Enc<'a>, Vec<u8>) {
     let mut e = new_enc(w, h, &Options::default(), limits, cancel);
-    e.load(&Source::Nrgba { pix, stride: 4 * w }).unwrap();
+    let src = Source::Nrgba { pix, stride: 4 * w };
+    e.load(&src).unwrap();
     if set_segs {
         for mby in 0..e.mbh {
             for mbx in 0..e.mbw {
@@ -117,7 +118,7 @@ fn enc_frame<'a>(
         }
         s.set_probs(&mut e.mbs);
     }
-    let parts = e.encode_frame(s).unwrap();
+    let parts = e.encode_frame(s, &src).unwrap();
     let mut out = Vec::new();
     e.write_riff(&parts, &[], &mut out).unwrap();
     (e, out)
@@ -1229,7 +1230,66 @@ fn wavefront_cancel() {
             let mut e = new_enc(w, h, &o, &l, &stop);
             e.load(&src).unwrap();
             let mut s = e.one_segment(75.0);
-            assert!(matches!(e.encode_frame(&mut s), Err(Error::Cancelled)));
+            assert!(matches!(
+                e.encode_frame(&mut s, &src),
+                Err(Error::Cancelled)
+            ));
+        }
+    }
+}
+
+/// A retry of the macroblock pass gets the source planes back, and leaves the charges as they
+/// were.
+#[test]
+fn reload_restores_the_planes() {
+    let (w, h) = (67, 45);
+    // Half transparent, so that the cleanup and the premultiplied path have work.
+    let pix = holes(w, h, 5);
+    let gray: Vec<u8> = pix.iter().step_by(4).copied().collect();
+    let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
+    let sources = [
+        Source::Nrgba {
+            pix: &pix,
+            stride: 4 * w,
+        },
+        Source::Rgba {
+            pix: &pix,
+            stride: 4 * w,
+        },
+        Source::Gray {
+            pix: &gray,
+            stride: w,
+        },
+        Source::Ycbcr420 {
+            y: &gray,
+            cb: &gray[..cw * ch],
+            cr: &gray[cw * ch..2 * cw * ch],
+            y_stride: w,
+            c_stride: cw,
+        },
+    ];
+    for (i, src) in sources.iter().enumerate() {
+        let mut e = new_enc(w, h, &Options::default(), &Limits::default(), &NO_CANCEL);
+        e.load(src).unwrap();
+        let want = [e.img.y.clone(), e.img.cb.clone(), e.img.cr.clone()];
+        let (alpha, held) = (e.alpha.clone(), e.budget.held());
+        // The ALPH thread holds the alpha plane during the pass.
+        for lent in [false, true] {
+            e.img.y.fill(1);
+            e.img.cb.fill(2);
+            e.img.cr.fill(3);
+            let taken = lent.then(|| std::mem::take(&mut e.alpha));
+            e.reload(src).unwrap();
+            if let Some(a) = taken {
+                assert!(e.alpha.is_empty(), "source {i}");
+                e.alpha = a;
+            }
+            assert!(
+                [&e.img.y, &e.img.cb, &e.img.cr] == [&want[0], &want[1], &want[2]],
+                "source {i}: planes differ"
+            );
+            assert!(e.alpha == alpha, "source {i}: alpha changed");
+            assert_eq!(e.budget.held(), held, "source {i}: charges");
         }
     }
 }

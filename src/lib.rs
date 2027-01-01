@@ -44,7 +44,7 @@
 //! freed, so a caller can stay under a container's memory limit. The image the call returns stays
 //! charged until it returns. `max_threads` is the most OS threads one call uses, the calling
 //! thread included; with `max_threads: 1` (or 0) no other thread is used, and a tiny image (under
-//! 4K pixels) stays on the calling thread. The other threads are the workers of a [`ThreadPool`]:
+//! 4K pixels) stays on the calling thread, and so does a call made on a rayon worker. The other threads are the workers of a [`ThreadPool`]:
 //! the one in `Limits::pool` if the caller made one, else the crate's shared pool, built on the
 //! first call with `max_threads` above 1 and never larger than
 //! `std::thread::available_parallelism()`. The output is the same for every `max_threads`, but
