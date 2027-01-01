@@ -426,3 +426,38 @@ fn kept_alpha_scratch_stays_charged() {
     assert!(kept > 0);
     assert!(budget.held() >= kept, "{} held, {kept} kept", budget.held());
 }
+
+/// An alpha plane with a short period matches a window offset for MAX_LENGTH pixels at every
+/// pixel; the box pass must not walk that match again for each of them.
+#[test]
+fn box_pass_walks_a_long_match_once() {
+    let (w, h) = (256, 256);
+    let pix: Vec<u8> = (0..w * h)
+        .flat_map(|i| [0, 0, 0, (i % 7 * 40) as u8])
+        .collect();
+    let src = crate::Source::Nrgba {
+        pix: &pix,
+        stride: 4 * w,
+    };
+    let o = crate::Options {
+        match_libwebp: true,
+        ..Default::default()
+    };
+    let l = Limits {
+        max_threads: 1,
+        ..Limits::default()
+    };
+    for alpha_libwebp16 in [false, true] {
+        let o = crate::Options {
+            alpha_libwebp16,
+            ..o
+        };
+        refs::BOX_STEPS.set(0);
+        crate::encode(w, h, &src, &o, &l, &Default::default()).unwrap();
+        let steps = refs::BOX_STEPS.get();
+        assert!(
+            (1..32 * w * h).contains(&steps),
+            "{steps} steps, alpha_libwebp16 {alpha_libwebp16}"
+        );
+    }
+}
