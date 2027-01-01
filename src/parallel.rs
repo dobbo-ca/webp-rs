@@ -13,12 +13,16 @@ use rayon::ThreadPool as Pool;
 #[cfg(not(feature = "rayon"))]
 use serial::Pool;
 
-/// The most threads a call can use in this build.
-pub(crate) const MAX_THREADS: usize = if cfg!(feature = "rayon") {
-    usize::MAX
-} else {
+/// The most threads a call made on this thread can use: 1 without the `rayon` feature, and 1 on a
+/// rayon worker of any pool. A worker that waits for a scope runs other jobs of its own pool, so
+/// the caller's next call would start on this stack, under any lock or borrow it holds.
+pub(crate) fn max_threads() -> usize {
+    #[cfg(feature = "rayon")]
+    if rayon::current_thread_index().is_none() {
+        return usize::MAX;
+    }
     1
-};
+}
 
 /// Stands in for rayon's pool: no value of it exists, so none of its methods can run.
 #[cfg(not(feature = "rayon"))]
@@ -50,7 +54,8 @@ mod serial {
 /// threads instead of the crate's shared pool. A call without one and with `max_threads` above 1
 /// uses the shared pool, built on first use with `available_parallelism` threads and never more;
 /// a caller's pool always wins. `Limits::max_threads` still caps the threads one call uses, the
-/// calling thread included. Clones share the threads, which stop when the last clone drops.
+/// calling thread included. A call made on a rayon worker (of any pool) runs on that thread alone
+/// and uses no pool, as with `max_threads` 1. Clones share the threads, which stop when the last clone drops.
 #[derive(Clone, Debug)]
 pub struct ThreadPool(pub(crate) Arc<Pool>);
 

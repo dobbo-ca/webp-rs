@@ -1,5 +1,5 @@
 use crate::Error;
-use crate::parallel::{MAX_THREADS, ThreadPool, guard, pool_for};
+use crate::parallel::{ThreadPool, guard, max_threads, pool_for};
 use std::cell::Cell;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -37,7 +37,9 @@ pub struct Limits {
     pub max_alloc: usize,
     /// The most OS threads one call uses, the calling thread included. Default
     /// `std::thread::available_parallelism()`, or 1 if that is unknown. 1 (and 0, which is
-    /// treated as 1) runs everything on the calling thread and never touches a pool. The output
+    /// treated as 1) runs everything on the calling thread and never touches a pool. A call made on
+    /// a rayon worker (of any pool: in a parallel iterator, `spawn` or `install`) runs as with 1,
+    /// whatever the value, since a worker that waits would run the caller's other jobs. The output
     /// does not depend on it. Work that runs on two threads at once needs its working memory at
     /// once, so a call can fit `max_alloc` with 1 thread and not with more (see `max_alloc`).
     pub max_threads: usize,
@@ -46,7 +48,8 @@ pub struct Limits {
     /// uses the crate's shared pool, built on the first such call with `available_parallelism`
     /// threads and never more (if it cannot be built, the call runs on the calling thread). A
     /// pool given here always wins and the shared one is not built for the call. Create one with
-    /// [`ThreadPool::new`] and keep it. The output does not depend on it.
+    /// [`ThreadPool::new`] and keep it. A call made on a rayon worker uses no pool (see
+    /// `max_threads`). The output does not depend on it.
     pub pool: Option<ThreadPool>,
     /// The most EXIF and XMP bytes `metadata` may return together, each chunk also costing the 32
     /// bytes of its slice entry. Default `1 << 24`. Over it is `Error::MetadataBytes`. The
@@ -137,12 +140,13 @@ pub(crate) const MIN_JOIN_PIXELS: u64 = if cfg!(fuzzing) { 1 << 6 } else { 1 << 
 const PER_WORKER: u64 = 256;
 
 impl Budget {
+    /// The budget of one call, made on the thread the call runs on ([`max_threads`] asks it).
     pub(crate) fn new(l: &Limits) -> Budget {
         Budget {
             max: l.max_alloc as u64,
             held: AtomicU64::new(0),
             peak: AtomicU64::new(0),
-            max_threads: l.max_threads.clamp(1, MAX_THREADS),
+            max_threads: l.max_threads.clamp(1, max_threads()),
             threads: AtomicUsize::new(1),
             peak_threads: AtomicUsize::new(1),
             caller_pool: l.pool.clone(),
@@ -201,7 +205,8 @@ impl Budget {
         self.peak_threads.load(Ordering::Relaxed)
     }
 
-    /// The most threads the call may use, the caller's included (`max_threads`, at least 1).
+    /// The most threads the call may use, the caller's included (`max_threads`, at least 1; 1 on a
+    /// rayon worker).
     pub(crate) fn max_threads(&self) -> usize {
         self.max_threads
     }
@@ -673,6 +678,20 @@ mod tests {
             "{r:?}"
         );
         assert_eq!(b.threads.load(Ordering::Relaxed), 1);
+    }
+
+    /// On a rayon worker the whole call is sized for one thread, so its charges are those of
+    /// `max_threads` 1 too.
+    #[test]
+    #[cfg(feature = "rayon")]
+    fn one_thread_on_a_rayon_worker() {
+        let pool = ThreadPool::new(1).unwrap();
+        let l = Limits {
+            pool: Some(pool.clone()),
+            ..lim(1 << 20, 8)
+        };
+        assert_eq!(Budget::new(&l).max_threads(), 8);
+        assert_eq!(pool.0.install(|| Budget::new(&l).max_threads()), 1);
     }
 
     #[test]
